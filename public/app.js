@@ -1132,10 +1132,279 @@ window.focusZone = function(id) {
   }
 };
 
+// ============================================================================
+// MÓDULO DE VISUALIZAÇÃO E CAPTURA DE ROSTOS (APK & WEB - TEMPO REAL)
+// ============================================================================
+
+let facesList = [];
+let webFaceStream = null;
+let webFaceBase64 = '';
+
+const btnOpenFaces = document.getElementById('btnOpenFaces');
+const facesCountBadge = document.getElementById('facesCountBadge');
+const facesModal = document.getElementById('facesModal');
+const facesModalCount = document.getElementById('facesModalCount');
+const btnCloseFacesModal = document.getElementById('btnCloseFacesModal');
+const btnRefreshFaces = document.getElementById('btnRefreshFaces');
+const tabFacesList = document.getElementById('tabFacesList');
+const tabFacesCapture = document.getElementById('tabFacesCapture');
+const facesListSection = document.getElementById('facesListSection');
+const facesCaptureSection = document.getElementById('facesCaptureSection');
+const facesGridContainer = document.getElementById('facesGridContainer');
+
+const webFaceVideo = document.getElementById('webFaceVideo');
+const webFacePreview = document.getElementById('webFacePreview');
+const webFacePlaceholder = document.getElementById('webFacePlaceholder');
+const webFaceCanvas = document.getElementById('webFaceCanvas');
+const webFaceFileInput = document.getElementById('webFaceFileInput');
+const btnWebStartCam = document.getElementById('btnWebStartCam');
+const btnWebSnapCam = document.getElementById('btnWebSnapCam');
+const btnWebStopCam = document.getElementById('btnWebStopCam');
+const btnWebUploadFile = document.getElementById('btnWebUploadFile');
+const webFaceForm = document.getElementById('webFaceForm');
+
+function escapeFaceHtml(str) {
+  return String(str || '').replace(/[&<>"']/g, m => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;'
+  }[m]));
+}
+
+function resolveFacePhotoUrl(photoUrl) {
+  if (!photoUrl) return '';
+  if (photoUrl.startsWith('http://') || photoUrl.startsWith('https://')) return photoUrl;
+  const base = (backendUrl || window.location.origin).replace(/\/+$/, '');
+  return base + photoUrl;
+}
+
+function renderFacesGallery(list) {
+  facesList = Array.isArray(list) ? list : [];
+  if (facesCountBadge) facesCountBadge.textContent = facesList.length;
+  if (facesModalCount) facesModalCount.textContent = facesList.length;
+  if (!facesGridContainer) return;
+
+  if (facesList.length === 0) {
+    facesGridContainer.innerHTML = `
+      <div style="grid-column: 1 / -1; text-align: center; padding: 36px 16px; color: var(--text-muted); font-size: 0.85rem;">
+        Nenhum rosto capturado ainda. Envie pelo APK no celular ou pela aba "Capturar / Enviar Rosto".
+      </div>
+    `;
+    return;
+  }
+
+  facesGridContainer.innerHTML = facesList.map(f => {
+    const imgUrl = resolveFacePhotoUrl(f.photoUrl);
+    const dt = f.timestamp ? new Date(f.timestamp).toLocaleString('pt-BR') : '-';
+    return `
+      <div style="background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border-color); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column;">
+        <a href="${imgUrl}" target="_blank" title="Abrir foto em tela cheia" style="display: block; width: 100%; height: 185px; background: #070b14; overflow: hidden;">
+          <img src="${imgUrl}" alt="${escapeFaceHtml(f.name)}" style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+        </a>
+        <div style="padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; flex: 1;">
+          <div style="font-weight: 700; font-size: 0.9rem; color: #fff;">${escapeFaceHtml(f.name)}</div>
+          ${f.document ? `<div style="font-size: 0.74rem; color: var(--text-muted);">Doc: ${escapeFaceHtml(f.document)}</div>` : ''}
+          ${f.notes ? `<div style="font-size: 0.74rem; color: #cbd5e1;">${escapeFaceHtml(f.notes)}</div>` : ''}
+          <div style="font-size: 0.7rem; color: var(--accent-blue); margin-top: 2px;">Origem: ${escapeFaceHtml(f.deviceName || f.deviceId)}</div>
+          <div style="font-size: 0.7rem; color: var(--text-muted);">${escapeFaceHtml(dt)}</div>
+          <div style="display: flex; gap: 6px; margin-top: 8px;">
+            <a href="${imgUrl}" target="_blank" class="btn btn-secondary" style="flex: 1; text-align: center; padding: 5px 8px; font-size: 0.72rem; text-decoration: none;">Abrir</a>
+            <button onclick="window.deleteFace('${escapeFaceHtml(f.id)}')" class="btn btn-danger" style="padding: 5px 9px; font-size: 0.72rem;">Excluir</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function fetchFaces() {
+  try {
+    const res = await fetch(`${backendUrl}/api/faces`);
+    const data = await res.json();
+    if (data.success) {
+      renderFacesGallery(data.faces);
+    }
+  } catch (err) {
+    console.error('Erro ao buscar rostos:', err);
+  }
+}
+
+window.deleteFace = async function(id) {
+  if (!confirm('Deseja excluir esta foto facial?')) return;
+  try {
+    const res = await fetch(`${backendUrl}/api/faces/${id}`, { method: 'DELETE' });
+    const data = await res.json();
+    if (data.success) {
+      showToast('Foto facial removida.');
+      fetchFaces();
+    }
+  } catch (err) {
+    alert('Erro ao excluir foto: ' + err.message);
+  }
+};
+
+function switchFacesTab(tab) {
+  if (!tabFacesList || !tabFacesCapture) return;
+  if (tab === 'list') {
+    tabFacesList.className = 'btn btn-primary';
+    tabFacesCapture.className = 'btn btn-secondary';
+    facesListSection.style.display = 'block';
+    facesCaptureSection.style.display = 'none';
+    stopWebFaceCamera();
+  } else {
+    tabFacesList.className = 'btn btn-secondary';
+    tabFacesCapture.className = 'btn btn-primary';
+    facesListSection.style.display = 'none';
+    facesCaptureSection.style.display = 'block';
+  }
+}
+
+function stopWebFaceCamera() {
+  if (webFaceStream) {
+    webFaceStream.getTracks().forEach(t => t.stop());
+    webFaceStream = null;
+  }
+  if (webFaceVideo) webFaceVideo.style.display = 'none';
+  if (btnWebStartCam) btnWebStartCam.style.display = 'inline-block';
+  if (btnWebSnapCam) btnWebSnapCam.style.display = 'none';
+  if (btnWebStopCam) btnWebStopCam.style.display = 'none';
+  if (!webFaceBase64 && webFacePlaceholder) webFacePlaceholder.style.display = 'block';
+}
+
+if (btnOpenFaces) {
+  btnOpenFaces.addEventListener('click', () => {
+    facesModal.classList.add('open');
+    switchFacesTab('list');
+    fetchFaces();
+  });
+}
+if (btnCloseFacesModal) {
+  btnCloseFacesModal.addEventListener('click', () => {
+    stopWebFaceCamera();
+    facesModal.classList.remove('open');
+  });
+}
+if (btnRefreshFaces) btnRefreshFaces.addEventListener('click', fetchFaces);
+if (tabFacesList) tabFacesList.addEventListener('click', () => switchFacesTab('list'));
+if (tabFacesCapture) tabFacesCapture.addEventListener('click', () => switchFacesTab('capture'));
+
+if (btnWebStartCam) {
+  btnWebStartCam.addEventListener('click', async () => {
+    try {
+      webFaceStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } });
+      webFaceVideo.srcObject = webFaceStream;
+      webFaceVideo.style.display = 'block';
+      webFacePreview.style.display = 'none';
+      webFacePlaceholder.style.display = 'none';
+      btnWebStartCam.style.display = 'none';
+      btnWebSnapCam.style.display = 'inline-block';
+      btnWebStopCam.style.display = 'inline-block';
+    } catch (err) {
+      alert('Nao foi possivel abrir a camera: ' + err.message);
+    }
+  });
+}
+
+if (btnWebStopCam) btnWebStopCam.addEventListener('click', stopWebFaceCamera);
+
+if (btnWebSnapCam) {
+  btnWebSnapCam.addEventListener('click', () => {
+    webFaceCanvas.width = webFaceVideo.videoWidth || 640;
+    webFaceCanvas.height = webFaceVideo.videoHeight || 480;
+    webFaceCanvas.getContext('2d').drawImage(webFaceVideo, 0, 0, webFaceCanvas.width, webFaceCanvas.height);
+    webFaceBase64 = webFaceCanvas.toDataURL('image/jpeg', 0.88);
+    webFacePreview.src = webFaceBase64;
+    webFacePreview.style.display = 'block';
+    webFacePlaceholder.style.display = 'none';
+    stopWebFaceCamera();
+  });
+}
+
+if (btnWebUploadFile) btnWebUploadFile.addEventListener('click', () => webFaceFileInput.click());
+
+if (webFaceFileInput) {
+  webFaceFileInput.addEventListener('change', (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1024;
+        let w = img.width, h = img.height;
+        if (w > maxDim || h > maxDim) {
+          const r = Math.min(maxDim / w, maxDim / h);
+          w = Math.round(w * r);
+          h = Math.round(h * r);
+        }
+        webFaceCanvas.width = w;
+        webFaceCanvas.height = h;
+        webFaceCanvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        webFaceBase64 = webFaceCanvas.toDataURL('image/jpeg', 0.88);
+        stopWebFaceCamera();
+        webFacePreview.src = webFaceBase64;
+        webFacePreview.style.display = 'block';
+        webFacePlaceholder.style.display = 'none';
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+    ev.target.value = '';
+  });
+}
+
+if (webFaceForm) {
+  webFaceForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!webFaceBase64) {
+      alert('Capture ou envie uma foto do rosto primeiro.');
+      return;
+    }
+    try {
+      const res = await fetch(`${backendUrl}/api/faces`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          deviceId: 'painel-web',
+          deviceName: 'Painel Web',
+          name: document.getElementById('webFaceName').value.trim(),
+          document: document.getElementById('webFaceDoc').value.trim(),
+          notes: document.getElementById('webFaceNotes').value.trim(),
+          image_base64: webFaceBase64
+        })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showToast('Rosto salvo com sucesso!');
+        webFaceBase64 = '';
+        webFaceForm.reset();
+        webFacePreview.style.display = 'none';
+        webFacePlaceholder.style.display = 'block';
+        switchFacesTab('list');
+        fetchFaces();
+      } else {
+        alert('Erro ao salvar rosto: ' + data.error);
+      }
+    } catch (err) {
+      alert('Erro de conexao: ' + err.message);
+    }
+  });
+}
+
+function attachFacesSocketListeners(sock) {
+  sock.on('faces_list', (list) => renderFacesGallery(list));
+  sock.on('faces_updated', (list) => renderFacesGallery(list));
+  sock.on('face_capture', (record) => {
+    showToast(`Novo rosto recebido de ${record.deviceName || 'APK'}: ${record.name}`);
+  });
+}
+
 // Inicialização Geral
 window.addEventListener('DOMContentLoaded', () => {
   initMap();
   setupSocket();
   fetchZones();
-  if (socket) attachWhatsAppSocketListeners(socket);
+  fetchFaces();
+  if (socket) {
+    attachWhatsAppSocketListeners(socket);
+    attachFacesSocketListeners(socket);
+  }
 });

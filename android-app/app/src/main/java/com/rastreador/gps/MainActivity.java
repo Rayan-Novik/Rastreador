@@ -84,6 +84,12 @@ public class MainActivity extends AppCompatActivity {
                 checkAndRequestPermissions();
             }
         });
+
+        MaterialButton btnOpenCatraca = findViewById(R.id.btnOpenCatraca);
+        btnOpenCatraca.setOnClickListener(v -> {
+            Intent intent = new Intent(MainActivity.this, CatracaFacialActivity.class);
+            startActivity(intent);
+        });
     }
 
     private void updateUIState(boolean running) {

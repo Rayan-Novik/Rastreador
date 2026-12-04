@@ -22,11 +22,12 @@ const PORT = process.env.PORT || 6548;
 
 // Middlewares
 app.use(cors());
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
-// Servir arquivos estáticos do painel Web e do rastreador mobile
+// Servir arquivos estáticos do painel Web, rastreador mobile e fotos faciais
 app.use(express.static(path.join(__dirname, '..', 'public')));
+app.use('/faces', express.static(db.FACES_DIR));
 
 // ==========================================
 // ROTAS DA API REST
@@ -272,6 +273,49 @@ app.delete('/api/zones/:id', (req, res) => {
   }
 });
 
+// ==========================================
+// ROTAS DE ROSTOS / CAPTURA FACIAL (APK & WEB)
+// ==========================================
+
+app.get('/api/faces', (req, res) => {
+  try {
+    const limit = parseInt(req.query.limit, 10) || 100;
+    const faces = db.getAllFaces(limit);
+    res.json({ success: true, count: faces.length, faces });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+app.post('/api/faces', (req, res) => {
+  try {
+    const record = db.saveFaceCapture(req.body);
+    io.emit('face_capture', record);
+    io.emit('faces_updated', db.getAllFaces());
+    res.json({
+      success: true,
+      message: 'Rosto salvo e exibido no painel web em tempo real!',
+      face: record
+    });
+  } catch (err) {
+    console.error('[ERRO /api/faces]', err.message);
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+app.delete('/api/faces/:id', (req, res) => {
+  try {
+    const removed = db.deleteFaceCapture(req.params.id);
+    if (!removed) {
+      return res.status(404).json({ success: false, error: 'Registro facial não encontrado' });
+    }
+    io.emit('faces_updated', db.getAllFaces());
+    res.json({ success: true, message: 'Rosto excluído com sucesso' });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 /**
  * Download ou visualização do arquivo SQL gerado no servidor
  */
@@ -293,9 +337,10 @@ app.get('/api/database.sql', (req, res) => {
 io.on('connection', (socket) => {
   console.log(`[WS] Novo cliente conectado: ${socket.id}`);
 
-  // Envia a lista atual de dispositivos e zonas para o recém conectado
+  // Envia a lista atual de dispositivos, zonas e rostos para o recém conectado
   socket.emit('devices_list', db.getAllDevices());
   socket.emit('zones_list', db.getAllZones());
+  socket.emit('faces_list', db.getAllFaces());
 
   // Recebimento de localização diretamente por WebSocket (baixa latência)
   socket.on('tracker:send_location', (data) => {

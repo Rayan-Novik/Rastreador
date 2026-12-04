@@ -150,6 +150,18 @@
                     app:backgroundTint="@color/success"
                     app:cornerRadius="12dp" />
 
+                <!-- Botão Abrir Módulo de Captura Facial -->
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnOpenCatraca"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:layout_marginTop="10dp"
+                    android:text="CAPTURA FACIAL (CAMERA)"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    app:backgroundTint="@color/primary"
+                    app:cornerRadius="12dp" />
+
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

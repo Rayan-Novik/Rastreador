@@ -113,6 +113,9 @@
             <button id="btnAddZone" class="btn btn-primary" style="background: linear-gradient(135deg, #10b981, #059669);">
               <i class="fa-solid fa-store"></i> Cadastrar Loja / Zona no Mapa
             </button>
+            <button id="btnOpenFaces" class="btn btn-primary" style="background: linear-gradient(135deg, #0284c7, #0369a1);">
+              <i class="fa-solid fa-user-check"></i> Ver Rostos (<span id="facesCountBadge">0</span>)
+            </button>
             <button id="btnOpenMaps" class="btn btn-secondary">
               <i class="fa-brands fa-google"></i> Abrir no Google Maps
             </button>
@@ -388,6 +391,81 @@
 
       </div>
 
+    </div>
+  </div>
+
+  <!-- Modal de Visualizacao e Captura de Rostos (APK & Web) -->
+  <div id="facesModal" class="modal-overlay">
+    <div class="modal-box" style="width: 820px; max-width: 95vw; max-height: 88vh; display: flex; flex-direction: column;">
+      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 12px;">
+        <h2 style="margin: 0; font-size: 1.1rem; display: flex; align-items: center; gap: 8px;">
+          <i class="fa-solid fa-camera" style="color: var(--accent-blue);"></i> Rostos Capturados (APK &amp; Web)
+        </h2>
+        <div style="display: flex; gap: 8px;">
+          <button id="btnRefreshFaces" class="btn btn-secondary" style="padding: 5px 10px; font-size: 0.78rem;">
+            <i class="fa-solid fa-rotate"></i> Atualizar
+          </button>
+          <button id="btnCloseFacesModal" class="btn btn-secondary" style="padding: 5px 10px; font-size: 0.8rem;">
+            <i class="fa-solid fa-xmark"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- Abas: Galeria / Capturar pelo Web -->
+      <div style="display: flex; gap: 8px; margin-bottom: 14px; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+        <button id="tabFacesList" class="btn btn-primary" style="font-size: 0.8rem; padding: 6px 12px;">
+          <i class="fa-solid fa-images"></i> Galeria de Rostos (<span id="facesModalCount">0</span>)
+        </button>
+        <button id="tabFacesCapture" class="btn btn-secondary" style="font-size: 0.8rem; padding: 6px 12px;">
+          <i class="fa-solid fa-camera"></i> Capturar / Enviar Rosto
+        </button>
+      </div>
+
+      <!-- Aba 1: Galeria em Tempo Real -->
+      <div id="facesListSection" style="flex: 1; overflow-y: auto; padding-right: 4px;">
+        <div id="facesGridContainer" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px;">
+          <!-- Cards preenchidos via JS -->
+        </div>
+      </div>
+
+      <!-- Aba 2: Capturar pela Webcam ou Upload -->
+      <div id="facesCaptureSection" style="display: none; flex: 1; overflow-y: auto; padding-right: 4px;">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+          <div>
+            <div style="width: 100%; height: 220px; background: #0b1120; border: 1px solid var(--border-color); border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center;">
+              <video id="webFaceVideo" autoplay playsinline style="width: 100%; height: 100%; object-fit: cover; display: none;"></video>
+              <img id="webFacePreview" alt="Preview" style="width: 100%; height: 100%; object-fit: cover; display: none;" />
+              <span id="webFacePlaceholder" style="font-size: 0.8rem; color: var(--text-muted); padding: 12px; text-align: center;">Ligue a webcam ou selecione uma foto do rosto</span>
+            </div>
+            <canvas id="webFaceCanvas" style="display: none;"></canvas>
+            <input type="file" id="webFaceFileInput" accept="image/*" style="display: none;" />
+            <div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
+              <button type="button" id="btnWebStartCam" class="btn btn-primary" style="font-size: 0.78rem; padding: 6px 10px;">Ligar Camera</button>
+              <button type="button" id="btnWebSnapCam" class="btn btn-primary" style="font-size: 0.78rem; padding: 6px 10px; display: none; background: #059669;">Tirar Foto</button>
+              <button type="button" id="btnWebStopCam" class="btn btn-secondary" style="font-size: 0.78rem; padding: 6px 10px; display: none;">Desligar</button>
+              <button type="button" id="btnWebUploadFile" class="btn btn-secondary" style="font-size: 0.78rem; padding: 6px 10px;">Enviar Foto</button>
+            </div>
+          </div>
+
+          <form id="webFaceForm" style="display: flex; flex-direction: column; gap: 10px;">
+            <div>
+              <label style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Nome da Pessoa</label>
+              <input type="text" id="webFaceName" placeholder="Ex: Joao Silva" style="margin: 0;" />
+            </div>
+            <div>
+              <label style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Documento / CPF (opcional)</label>
+              <input type="text" id="webFaceDoc" placeholder="000.000.000-00" style="margin: 0;" />
+            </div>
+            <div>
+              <label style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-bottom: 4px;">Observacao (opcional)</label>
+              <input type="text" id="webFaceNotes" placeholder="Ex: Entrada principal" style="margin: 0;" />
+            </div>
+            <button type="submit" class="btn btn-primary" style="background: #059669; margin-top: 6px;">
+              <i class="fa-solid fa-floppy-disk"></i> Salvar Rosto na Galeria
+            </button>
+          </form>
+        </div>
+      </div>
     </div>
   </div>
 

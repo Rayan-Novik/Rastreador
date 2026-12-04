@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 
 const DATA_DIR = path.join(__dirname, '..', 'data');
+const FACES_DIR = path.join(DATA_DIR, 'faces');
 const SCHEMA_FILE = path.join(__dirname, 'schema.sql');
 const SQL_FILE = path.join(DATA_DIR, 'database.sql');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
@@ -11,7 +12,8 @@ const dbState = {
   devices: new Map(),       // deviceId => { id, name, status, last_latitude, ... }
   locations: [],            // array de { id, deviceId, latitude, longitude, ... }
   zones: new Map(),         // zoneId => { id, name, latitude, longitude, radius, customer_phone, ... }
-  deviceZoneState: new Map() // `${deviceId}_${zoneId}` => 'inside' | 'outside'
+  deviceZoneState: new Map(), // `${deviceId}_${zoneId}` => 'inside' | 'outside'
+  faces: []                 // array de { id, deviceId, deviceName, name, document, notes, photoUrl, timestamp }
 };
 
 let locationAutoId = 1;
@@ -31,6 +33,9 @@ function escapeSql(val) {
 function initDatabase() {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+  if (!fs.existsSync(FACES_DIR)) {
+    fs.mkdirSync(FACES_DIR, { recursive: true });
   }
 
   // Inicializa o arquivo database.sql com o schema caso ainda não exista
@@ -57,7 +62,10 @@ function initDatabase() {
       if (Array.isArray(data.zones)) {
         data.zones.forEach(z => dbState.zones.set(z.id, z));
       }
-      console.log(`[DB] Estado carregado: ${dbState.devices.size} dispositivos, ${dbState.locations.length} localizações, ${dbState.zones.size} zonas de entrega.`);
+      if (Array.isArray(data.faces)) {
+        dbState.faces = data.faces;
+      }
+      console.log(`[DB] Estado carregado: ${dbState.devices.size} dispositivos, ${dbState.locations.length} localizações, ${dbState.zones.size} zonas, ${dbState.faces.length} rostos.`);
     } catch (err) {
       console.error('[DB] Erro ao carregar state.json, iniciando novo:', err.message);
     }
@@ -72,7 +80,8 @@ function persistState() {
     const state = {
       devices: Array.from(dbState.devices.values()),
       locations: dbState.locations.slice(-5000), // mantém os últimos 5000 pontos em memória
-      zones: Array.from(dbState.zones.values())
+      zones: Array.from(dbState.zones.values()),
+      faces: dbState.faces.slice(-500)
     };
     fs.writeFileSync(STATE_FILE, JSON.stringify(state, null, 2), 'utf-8');
   } catch (err) {
@@ -371,6 +380,88 @@ function checkZoneTransitions(device, lat, lng) {
 }
 
 /**
+ * Salva uma foto facial capturada pelo APK ou Web no disco (data/faces/) e registra no SQL/state
+ */
+function saveFaceCapture(data) {
+  const {
+    deviceId = 'web',
+    deviceName = 'Celular',
+    name = '',
+    document = '',
+    notes = '',
+    image_base64 = '',
+    latitude = null,
+    longitude = null,
+    timestamp = new Date().toISOString()
+  } = data || {};
+
+  let b64 = String(image_base64 || '').trim();
+  if (!b64) {
+    throw new Error('Imagem (image_base64) é obrigatória');
+  }
+  const commaIdx = b64.indexOf(',');
+  if (commaIdx !== -1) {
+    b64 = b64.slice(commaIdx + 1);
+  }
+
+  const buffer = Buffer.from(b64, 'base64');
+  if (!buffer || buffer.length === 0) {
+    throw new Error('Imagem em Base64 inválida');
+  }
+
+  if (!fs.existsSync(FACES_DIR)) {
+    fs.mkdirSync(FACES_DIR, { recursive: true });
+  }
+
+  const id = `face_${Date.now()}_${Math.floor(Math.random() * 9000 + 1000)}`;
+  const fileName = `${id}.jpg`;
+  const filePath = path.join(FACES_DIR, fileName);
+  fs.writeFileSync(filePath, buffer);
+
+  const record = {
+    id,
+    deviceId: String(deviceId || 'web'),
+    deviceName: String(deviceName || deviceId || 'Celular'),
+    name: String(name || '').trim() || `Rosto ${id.slice(-4)}`,
+    document: String(document || '').trim(),
+    notes: String(notes || '').trim(),
+    photoUrl: `/faces/${fileName}`,
+    latitude: latitude !== null && !isNaN(parseFloat(latitude)) ? parseFloat(latitude) : null,
+    longitude: longitude !== null && !isNaN(parseFloat(longitude)) ? parseFloat(longitude) : null,
+    timestamp
+  };
+
+  dbState.faces.unshift(record);
+  if (dbState.faces.length > 500) {
+    dbState.faces = dbState.faces.slice(0, 500);
+  }
+
+  appendSqlStatement(
+    `INSERT INTO face_captures (id, device_id, device_name, name, document, notes, photo_url, created_at) VALUES (${escapeSql(record.id)}, ${escapeSql(record.deviceId)}, ${escapeSql(record.deviceName)}, ${escapeSql(record.name)}, ${escapeSql(record.document)}, ${escapeSql(record.notes)}, ${escapeSql(record.photoUrl)}, ${escapeSql(record.timestamp)});`
+  );
+  persistState();
+  return record;
+}
+
+function getAllFaces(limit = 100) {
+  return dbState.faces.slice(0, limit);
+}
+
+function deleteFaceCapture(id) {
+  const idx = dbState.faces.findIndex(f => f.id === id);
+  if (idx === -1) return false;
+  const [removed] = dbState.faces.splice(idx, 1);
+  if (removed && removed.photoUrl) {
+    const fPath = path.join(FACES_DIR, path.basename(removed.photoUrl));
+    if (fs.existsSync(fPath)) {
+      try { fs.unlinkSync(fPath); } catch (_) {}
+    }
+  }
+  persistState();
+  return true;
+}
+
+/**
  * Retorna o conteúdo do arquivo SQL completo
  */
 function getSqlFileContent() {
@@ -394,5 +485,9 @@ module.exports = {
   getAllZones,
   deleteZone,
   checkZoneTransitions,
+  saveFaceCapture,
+  getAllFaces,
+  deleteFaceCapture,
+  FACES_DIR,
   SQL_FILE
 };
